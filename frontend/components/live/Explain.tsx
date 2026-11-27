@@ -52,7 +52,7 @@ export default function Explain({ viz, mode, running }: { viz: VizState; mode: M
         <details className="special">
           <summary>Earlier steps ({viz.history.length})</summary>
           <div className="history" style={{ marginTop: 6 }}>
-            {viz.history.map((h, i) => <div key={h.id ?? i}><b>{h.lbl}:</b> {h.title}</div>)}
+            {viz.history.map((h, i) => <div key={`${h.id ?? h.lbl}-${i}`}><b>{h.lbl}:</b> {h.title}</div>)}
           </div>
         </details>
       )}

@@ -27,6 +27,7 @@ import json
 import queue
 import re
 import threading
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -37,22 +38,33 @@ from app.visualizer import scenarios
 from app.visualizer.events import EventBus
 from app.visualizer.session import DemoSession
 
-LOCAL_ORIGIN = re.compile(r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$")
+LOCAL_ORIGIN = re.compile(
+    r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
+    r"|^https://[a-z0-9-]+\.trycloudflare\.com$"
+)
 BUS = EventBus()
 SESSION = DemoSession(BUS)
+
+
+def _slog(tag: str, msg: str) -> None:
+    print(f"  {time.strftime('%H:%M:%S')}  [{tag:<12}]    {msg}", flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "IoTGatewayAPI/2.0"
 
-    def log_message(self, fmt, *args):  # keep the console quiet; events go to the UI
-        pass
+    def log_message(self, fmt, *args):
+        # Only log non-polling requests to keep the console readable
+        path = self.path.split("?")[0]
+        if path not in ("/api/state", "/api/analytics/overview", "/api/analytics/sensors"):
+            _slog("HTTP", f"{self.command:<6} {path}  →  {fmt % args}")
 
     # ------------------------------------------------------------------ helpers
     def end_headers(self):
         origin = self.headers.get("Origin", "")
-        if LOCAL_ORIGIN.match(origin):  # loopback only, never the internet
+        if LOCAL_ORIGIN.match(origin):
             self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
             self.send_header("Vary", "Origin")
         super().end_headers()
 
@@ -94,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"service": "IoT gateway backend API", "frontend": "http://localhost:3000",
                             "docs": "see backend/app/visualizer/server.py"})
             elif url.path == "/api/state":
-                self._json({"session": SESSION.state(), "scenarios": scenarios.catalog()})
+                self._json({"session": {**SESSION.state(), "starting": SESSION.starting}, "scenarios": scenarios.catalog()})
             elif url.path == "/events":
                 self._sse()
             elif url.path == "/api/analytics/overview":
@@ -127,6 +139,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = self._body()
+        broker_ok = SESSION.broker is not None and SESSION.broker.poll() is None
+        _slog("API POST", f"{self.path}  body={data}  starting={SESSION.starting}  broker_running={broker_ok}")
         if self.path == "/api/start":
             mode = data.get("mode")
             if mode not in MODES:
@@ -136,6 +150,11 @@ class Handler(BaseHTTPRequestHandler):
             SESSION.starting = True  # set before the thread runs, so a quick second click is refused
             self._background(SESSION.start, mode)
         elif self.path == "/api/stop":
+            _slog("API POST", "Stop requested")
+            self._background(SESSION.stop)
+        elif self.path == "/api/reset":
+            _slog("API POST", f"Reset requested — clearing stuck starting flag (was {SESSION.starting})")
+            SESSION.starting = False
             self._background(SESSION.stop)
         elif self.path == "/api/trigger":
             self._background(scenarios.run, SESSION, str(data.get("name", "")))
@@ -149,6 +168,8 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"accepted": True}, HTTPStatus.ACCEPTED)
 
     def _sse(self):
+        client = self.address_string()
+        _slog("SSE", f"Stream opened  ←  {client}")
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -160,13 +181,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             while True:
                 try:
-                    event = q.get(timeout=15)
+                    event = q.get(timeout=25)  # <25 s keeps Cloudflare tunnel alive
                     self.wfile.write(f"data: {json.dumps(event, default=str)}\n\n".encode())
                 except queue.Empty:
-                    self.wfile.write(b": keep-alive\n\n")
+                    # Real data event so Cloudflare doesn't treat it as idle
+                    self.wfile.write(f"data: {json.dumps({'kind': 'ping', 'ts': 0})}\n\n".encode())
                 self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
-            pass
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError) as exc:
+            _slog("SSE", f"Stream closed   ←  {client}  ({type(exc).__name__})")
         finally:
             BUS.unsubscribe(q)
 
@@ -192,16 +214,29 @@ def main() -> int:
     except OSError:
         print(f"ERROR: port {args.port} is already in use - the backend is probably already running.", flush=True)
         return 1
-    print(f"\n  Backend API running at http://127.0.0.1:{args.port}"
-          f"\n  Start the frontend:  cd frontend && npm run dev   ->  http://localhost:3000"
-          f"\n  Press Ctrl+C here to stop.\n", flush=True)
+    bar = "─" * 60
+    print(f"\n  {bar}", flush=True)
+    print(f"  ▌  IoT Gateway  —  Backend API", flush=True)
+    print(f"  {bar}", flush=True)
+    print(f"  ▌  http://127.0.0.1:{args.port}", flush=True)
+    print(f"  ▌  Frontend  →  cd frontend && npm run dev  →  http://localhost:3000", flush=True)
+    print(f"  {bar}\n", flush=True)
+    _slog("SERVER", "Listening on 127.0.0.1:{args.port}  —  press Ctrl+C to stop")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        pass
+        print("\n  Shutting down…", flush=True)
+    except Exception as exc:
+        import traceback
+        print(f"\n  ✖  serve_forever crashed: {exc}", flush=True)
+        traceback.print_exc()
     finally:
-        SESSION.stop(quiet=True)
+        try:
+            SESSION.stop(quiet=True)
+        except Exception as exc:
+            print(f"  ✖  SESSION.stop error during shutdown: {exc}", flush=True)
         server.server_close()
+        print("  Server closed.", flush=True)
     return 0
 
 

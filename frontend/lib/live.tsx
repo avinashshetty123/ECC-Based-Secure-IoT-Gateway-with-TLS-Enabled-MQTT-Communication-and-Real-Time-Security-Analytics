@@ -57,7 +57,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         const s = await getJSON<{ session: Session; scenarios: Scenario[] }>("/api/state");
         if (cancelled) return;
         setScenarios(s.scenarios);
-        setSession({ ...EMPTY_SESSION, ...s.session, state: s.session.running ? "running" : "stopped" });
+        setSession({ ...EMPTY_SESSION, ...s.session, state: s.session.running ? "running" : s.session.starting ? "starting" : "stopped" });
         setOnline(true);
         open();
       } catch {
@@ -76,6 +76,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         } catch {
           return;
         }
+        if (e.kind === "ping") return;
         if (e.kind === "hello") {
           setSession((s) => ({ ...s, ...e.session, state: e.session.running ? "running" : "stopped" }));
         } else if (e.kind === "session") {

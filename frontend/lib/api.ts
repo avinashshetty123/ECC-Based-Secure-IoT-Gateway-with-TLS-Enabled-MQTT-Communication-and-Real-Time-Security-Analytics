@@ -20,6 +20,7 @@ export interface Session {
   tap_port: number | null;
   state?: "starting" | "running" | "stopped" | "error";
   message?: string;
+  starting?: boolean;
 }
 
 export interface Scenario {
