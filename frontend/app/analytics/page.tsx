@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
-import { API } from "@/lib/api";
 import { useLive, usePoll } from "@/lib/live";
 import { HBarChart, Histogram, LineChart, type Series } from "@/components/charts";
 
@@ -216,7 +215,7 @@ export default function AnalyticsPage() {
         <h2 className="card-title">Export (CSV, selected time range)</h2>
         <div className="row">
           {["readings", "security_events", "connection_events", "resource_samples"].map((t) => (
-            <a key={t} className="btn" href={`${API}/api/export/${t}.csv?window=${win}`} download>{t}.csv</a>
+            <a key={t} className="btn" href={`/api/export/${t}.csv?window=${win}`} download>{t}.csv</a>
           ))}
         </div>
       </section>

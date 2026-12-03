@@ -30,7 +30,9 @@ export interface Visualizer {
  * In normal/slow mode a big backlog is fast-forwarded so the screen never lags far behind reality.
  */
 export function useVisualizer(mode: Mode, speed: Speed): Visualizer {
-  const [viz, dispatch] = useReducer(reduce, mode, initialState);
+  const [viz, rawDispatch] = useReducer(reduce, mode, initialState);
+  const dispatchRef = useRef(rawDispatch);
+  const dispatch = useCallback((a: Action) => dispatchRef.current(a), []);
   const [waiting, setWaiting] = useState(false);
   const [queued, setQueued] = useState(0);
   const queue = useRef<LiveEvent[]>([]);

@@ -284,7 +284,7 @@ class DemoSession:
                     self.broker.kill()
             self.broker = None
 
-            if was_running and not quiet:
+            if not quiet:
                 self.bus.publish("session", state="stopped", mode=self.mode, running=False, streaming=False)
                 _end_section(ok=True, msg="Session stopped")
 

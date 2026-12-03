@@ -2,7 +2,6 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { useLive } from "@/lib/live";
-import { API } from "@/lib/api";
 
 /** "Backend offline" help screen + toast messages. */
 export default function Overlays() {
@@ -16,7 +15,7 @@ export default function Overlays() {
               <h2>The backend is not running</h2>
               <p>
                 This page gets everything (broker, devices, eavesdropper, analytics) from the Python backend at{" "}
-                <code>{API}</code>. Start it with <b>one</b> of these:
+                <code>http://127.0.0.1:8600</code>. Start it with <b>one</b> of these:
               </p>
               <p>
                 1. Double-click <code>start.bat</code> in the project folder (starts backend + frontend), <b>or</b>

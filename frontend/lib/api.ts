@@ -1,6 +1,4 @@
-/** Backend API access. The Python backend runs on 127.0.0.1:8600 (see backend/app/visualizer/server.py). */
-
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8600";
+/** Backend API access — all requests go through Next.js rewrites to http://127.0.0.1:8600 */
 
 export type Mode = "plain" | "tls" | "mtls";
 export const MODES: Mode[] = ["plain", "tls", "mtls"];
@@ -41,14 +39,14 @@ export const EMPTY_SESSION: Session = {
 };
 
 export async function getJSON<T>(path: string): Promise<T> {
-  const r = await fetch(API + path, { cache: "no-store" });
+  const r = await fetch(path, { cache: "no-store" });
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   return (await r.json()) as T;
 }
 
 export async function post(path: string, body?: object): Promise<{ ok: boolean; error?: string; offline?: boolean }> {
   try {
-    const r = await fetch(API + path, {
+    const r = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),

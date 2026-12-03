@@ -3,10 +3,18 @@
 # Usage (from anywhere):
 #   powershell -ExecutionPolicy Bypass -File backend\scripts\start_backend.ps1
 $backend = Split-Path -Parent $PSScriptRoot
+$root = Split-Path -Parent $backend
 Set-Location $backend
-$py = Join-Path (Split-Path -Parent $backend) ".venv\Scripts\python.exe"   # venv lives at the project root
+$py = Join-Path $root ".venv\Scripts\python.exe"
 if (-not (Test-Path $py)) {
-    Write-Error "Python venv not found. From the project root run: python -m venv .venv; .venv\Scripts\python -m pip install -r backend\requirements.txt"; exit 1
+    Write-Error "Python venv not found. Run setup.bat first."; exit 1
+}
+# If MOSQUITTO_DIR not set, check tools\mosquitto before the system default
+if (-not $env:MOSQUITTO_DIR) {
+    $localMosq = Join-Path $root "tools\mosquitto"
+    if (Test-Path (Join-Path $localMosq "mosquitto.exe")) {
+        $env:MOSQUITTO_DIR = $localMosq
+    }
 }
 if (-not (Test-Path "config\secrets\credentials.json")) {
     Write-Host "First run: generating per-device passwords..." -ForegroundColor Cyan

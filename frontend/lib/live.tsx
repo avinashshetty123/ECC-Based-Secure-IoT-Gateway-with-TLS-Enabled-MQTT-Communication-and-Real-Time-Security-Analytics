@@ -8,7 +8,7 @@
  *  - reconnects automatically if the backend restarts
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { API, EMPTY_SESSION, getJSON, post, type LiveEvent, type Scenario, type Session } from "./api";
+import { EMPTY_SESSION, getJSON, post, type LiveEvent, type Scenario, type Session } from "./api";
 
 type Listener = (e: LiveEvent) => void;
 
@@ -52,32 +52,16 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let cancelled = false;
 
-    const load = async () => {
-      try {
-        const s = await getJSON<{ session: Session; scenarios: Scenario[] }>("/api/state");
-        if (cancelled) return;
-        setScenarios(s.scenarios);
-        setSession({ ...EMPTY_SESSION, ...s.session, state: s.session.running ? "running" : s.session.starting ? "starting" : "stopped" });
-        setOnline(true);
-        open();
-      } catch {
-        if (cancelled) return;
-        setOnline(false);
-        timer = setTimeout(load, 2500);
-      }
-    };
-
     const open = () => {
-      es = new EventSource(`${API}/events`);
+      if (cancelled) return;
+      es?.close();
+      es = new EventSource("/events");
       es.onmessage = (m) => {
         let e: LiveEvent;
-        try {
-          e = JSON.parse(m.data);
-        } catch {
-          return;
-        }
+        try { e = JSON.parse(m.data); } catch { return; }
         if (e.kind === "ping") return;
         if (e.kind === "hello") {
+          setOnline(true);
           setSession((s) => ({ ...s, ...e.session, state: e.session.running ? "running" : "stopped" }));
         } else if (e.kind === "session") {
           setSession((s) => ({ ...s, ...sessionFromEvent(e) }));
@@ -88,14 +72,29 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
         listeners.current.forEach((fn) => fn(e));
       };
       es.onerror = () => {
-        es?.close();
         if (cancelled) return;
+        es?.close();
+        es = null;
         setOnline(false);
-        timer = setTimeout(load, 2500);
+        timer = setTimeout(open, 2000);
       };
     };
 
-    load();
+    // Fetch initial state then open SSE
+    getJSON<{ session: Session; scenarios: Scenario[] }>("/api/state")
+      .then((s) => {
+        if (cancelled) return;
+        setScenarios(s.scenarios);
+        setSession({ ...EMPTY_SESSION, ...s.session, state: s.session.running ? "running" : s.session.starting ? "starting" : "stopped" });
+        setOnline(true);
+        open();
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setOnline(false);
+        timer = setTimeout(open, 2000); // retry by opening SSE directly — hello will sync state
+      });
+
     return () => {
       cancelled = true;
       clearTimeout(timer);

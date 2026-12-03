@@ -211,8 +211,18 @@ export function reduce(state: VizState, action: Action): VizState {
     // ---------------------------------------------------------- session lifecycle
     case "hello": {
       // Page opened (or reloaded) while the system is already running
-      if (e.session?.running && s.now === READY) {
-        s.now = { id: id(), lbl: "Ready", title: `${String(e.session.mode).toUpperCase()} system is running`, text: "Press 📨 Send a reading (or turn on auto-stream) to watch a message travel through all 7 stages, or try an attack from the Trigger panel." };
+      if (e.session?.running) {
+        const m: Mode = e.session.mode ?? s.mode;
+        // Prime the pipe so app_publish animations look correct without wire_conn/connect
+        if (s.deviceChannel === null) {
+          const ch = m === "plain"
+            ? { status: "skip" as Status, sub: `plain TCP · password exposed` }
+            : { status: "done" as Status, sub: `${m === "mtls" ? "mTLS" : "TLS"} channel established` };
+          s.deviceChannel = ch;
+        }
+        if (s.now === READY) {
+          s.now = { id: id(), lbl: "Ready", title: `${String(e.session.mode).toUpperCase()} system is running`, text: "Press 📨 Send a reading (or turn on auto-stream) to watch a message travel through all 7 stages, or try an attack from the Trigger panel." };
+        }
       }
       return s;
     }
